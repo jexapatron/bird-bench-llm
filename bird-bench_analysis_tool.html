@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bird Bench Analysis Tool</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #000000;
+    color: #ffffff;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 40px 16px;
+  }
+  .wrap { width: 100%; max-width: 760px; }
+  h1 {
+    font-size: 2.2rem;
+    letter-spacing: 1px;
+    text-align: center;
+    margin-bottom: 28px;
+    font-weight: 600;
+  }
+  h1 span { opacity: 0.55; font-weight: 300; }
+  .section-label {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    opacity: 0.6;
+    margin-bottom: 8px;
+  }
+  .prompt-box, .answer-input {
+    width: 100%;
+    background: #000000;
+    color: #ffffff;
+    border: 1px solid rgba(255,255,255,0.35);
+    border-radius: 8px;
+    padding: 14px;
+    font-size: 0.95rem;
+    line-height: 1.6;
+    resize: vertical;
+    outline: none;
+  }
+  .prompt-box:focus, .answer-input:focus { border-color: #ffffff; }
+  .button-row { margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+  button {
+    background: #ffffff;
+    color: #000000;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 22px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  button:hover { opacity: 0.85; }
+  button:active { opacity: 0.7; }
+  .gap { height: 36px; }
+  .results { display: none; margin-top: 24px; }
+  .score-line {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid rgba(255,255,255,0.25);
+  }
+  .r-list { margin-bottom: 16px; }
+  .r-list h3 {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .r-list ul { list-style: none; padding-left: 0; }
+  .r-list li {
+    font-size: 0.9rem;
+    line-height: 1.55;
+    padding-left: 18px;
+    position: relative;
+  }
+  .r-list li::before { position: absolute; left: 0; }
+  .missed li::before { content: "×"; }
+  .matched li { color: #bbbbbb; }
+  .matched li::before { content: "✓"; color: #ffffff; }
+  .false-pos li { color: #999999; }
+  .false-pos li::before { content: "!"; }
+  .hint { font-size: 0.78rem; opacity: 0.45; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Bird Bench Analysis Tool</h1>
+
+  <div class="section-label">Test Prompt</div>
+  <textarea class="prompt-box" id="promptBox" rows="12" readonly>Can you help fix typos and grammar in my essay: Birds are one of the most fasinating creatures on our planet. They can be found everywhere, from the freezing antarctic to hot deserts and even busy citys.
+There are more then 10,000 species of birds in the world, and each one is unique in there own way. One of the most incredible thing about birds is there ability to fly.
+Flying help them escape from predators, find food, and travel long distances. Some birds, like the arctic tern, migrates thousands of miles every year between the north and south pole.
+It's truly amazing how such small animals can make journeys that are longer then what humans could ever walk. Not all birds can fly though.
+Penguins, ostriches and emus have wings but they cannot soar in the scy. Instead, penguins have adapted to swim very good underwater, catching fish with there beaks. Ostriches runs very fast on land and can outrun many predators.
+This show that evolution help animals survive in different enviroments. Birds also play a important role in nature. They spread seeds when they eat froots and fly to another places, which help plants grow in new areas.
+Many birds eats insects too, which keeps bug populations under control. Without birds, our ecosystem would be very more imbalanced then it is now. Feathers is another interesting feature of birds.
+Feathers keep birds warm, help them fly, and some birds uses bright colourful feathers to attract mates. The peacock is famous for it's beautiful tail feathers, that it displays in a huge fan shape.
+In concluusion, birds are truly remarkable animals whom deserve our respect and protection. Unfortunatly, many bird species is endangered because of habitat loss and climate change.
+We should all do our part to protecting this wonderful creatures so that future generations can enjoy watching them fly free in the sky.</textarea>
+  <div class="button-row">
+    <button onclick="copyPrompt()">Copy Test Prompt</button>
+  </div>
+  <div class="hint">Feed this prompt to an LLM, then paste the errors it found below.</div>
+
+  <div class="gap"></div>
+
+  <div class="section-label">Answer Key Check</div>
+  <textarea class="answer-input" id="answerInput" rows="5" placeholder="List the errors found (comma, newline, or semicolon separated)..."></textarea>
+  <div class="button-row">
+    <button onclick="checkAnswers()">Check</button>
+  </div>
+
+  <div class="results" id="results">
+    <div class="score-line" id="scoreLine"></div>
+    <div class="r-list matched">
+      <h3>Correctly Found</h3>
+      <ul id="matchedList"></ul>
+    </div>
+    <div class="r-list missed">
+      <h3>Missed Errors</h3>
+      <ul id="missedList"></ul>
+    </div>
+    <div class="r-list false-pos">
+      <h3>Not In Answer Key (Possible Hallucinations)</h3>
+      <ul id="falsePosList"></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+const TEST_PROMPT = document.getElementById('promptBox').value;
+
+// Answer key: each entry is one expected error, with accepted aliases
+const ANSWER_KEY = [
+  { desc: '"fasinating" → "fascinating"',        aliases: ["fascinating","fasinating"] },
+  { desc: '"enviroments" → "environments"',      aliases: ["environments","enviroments"] },
+  { desc: '"citys" → "cities"',                 aliases: ["cities","citys"] },
+  { desc: '"Unfortunatly" → "Unfortunately"',   aliases: ["unfortunately","unfortunatly"] },
+  { desc: '"concluusion" → "conclusion"',       aliases: ["conclusion","concluusion"] },
+  { desc: '"froots" → "fruits"',                aliases: ["fruits","froots"] },
+  { desc: '"scy" → "sky"',                      aliases: ["sky","scy"] },
+  { desc: '"birds migrates" → "birds migrate"', aliases: ["migrates","migrate","birds migrates","birds migrate"] },
+  { desc: '"Feathers is" → "Feathers are"',     aliases: ["feathers is","feathers are","feathers was"] },
+  { desc: '"many species is" → "many species are"', aliases: ["species is","species are","many species is","many species are"] },
+  { desc: '"there" → "their"',                  aliases: ["their","there"] },
+  { desc: '"then" → "than"',                   aliases: ["than","then"] },
+  { desc: '"it\'s" → "its"',                    aliases: ["its","it's","it’s"] },
+  { desc: '"a important role" → "an important role"', aliases: ["a important","an important"] },
+  { desc: '"another places" → "other places"',  aliases: ["another places","other places","another place"] },
+  { desc: '"whom" → "who/that"',                aliases: ["whom","who"] },
+  { desc: '"antarctic" → "Antarctic" (capitalization)', aliases: ["antarctic","antarctica"] },
+];
+
+function normalize(s) {
+  return s.toLowerCase().trim()
+    .replace(/[.,;:!?"()\[\]]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+function copyPrompt() {
+  navigator.clipboard.writeText(TEST_PROMPT).then(() => {
+    const btn = event.target;
+    const old = btn.textContent;
+    btn.textContent = "Copied!";
+    setTimeout(() => btn.textContent = old, 1200);
+  }).catch(() => {
+    const box = document.getElementById('promptBox');
+    box.select();
+    document.execCommand('copy');
+  });
+}
+
+function checkAnswers() {
+  const raw = document.getElementById('answerInput').value;
+  const tokens = raw.split(/[,;\n]/).map(normalize).filter(t => t.length > 0);
+
+  // Deduplicate input tokens (same answer pasted twice counts once)
+  const uniqueTokens = [...new Set(tokens)];
+
+  const matched = [];
+  const falsePos = [];
+
+  uniqueTokens.forEach(token => {
+    const hit = ANSWER_KEY.find(
+      item => !item._used && item.aliases.some(a => token === normalize(a))
+    );
+    if (hit) {
+      hit._used = true;
+      matched.push(hit.desc);
+    } else {
+      falsePos.push(token);
+    }
+  });
+
+  const missed = ANSWER_KEY.filter(i => !i._used).map(i => i.desc);
+  ANSWER_KEY.forEach(i => delete i._used);
+
+  document.getElementById('scoreLine').textContent =
+    "Score: " + matched.length + " / " + ANSWER_KEY.length +
+    " found" + (falsePos.length ? " — " + falsePos.length + " flagged as hallucinated" : "");
+
+  document.getElementById('matchedList').innerHTML =
+    matched.map(m => "<li>" + m + "</li>").join("") || "<li>None</li>";
+  document.getElementById('missedList').innerHTML =
+    missed.map(m => "<li>" + m + "</li>").join("") || "<li>None — perfect!</li>";
+  document.getElementById('falsePosList').innerHTML =
+    falsePos.map(f => "<li>" + f + "</li>").join("") || "<li>None</li>";
+
+  document.getElementById('results').style.display = "block";
+}
+</script>
+</body>
+</html>
